@@ -136,6 +136,9 @@ int main() {
             
             "**Binomial / Decorations**\n"
             "`@@binom(n, k)@@`\n"
+            "`@@choose(n, k)@@`\n"
+            "`@@altchoose(n, k)@@` for nCr notation\n"
+            "`@@perm(n, k)@@` for nPr notation\n"
             "`@@vec(v) + hat(theta) + overline(x)@@`\n\n"
             
             "For even more info, please check out https://github.com/shun4midx/Shun4miTeX");

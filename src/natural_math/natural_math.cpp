@@ -11,12 +11,81 @@
 // ======== FUNCTIONS ======== //
 namespace Shun4miTeX::Natural {
 
+// Special symbols but normal text
+
+std::string escapeLaTeXTextChar(char c) {
+    switch (c) {
+        case '#': return "\\#";
+        case '$': return "\\$";
+        case '%': return "\\%";
+        case '&': return "\\&";
+        case '_': return "\\_";
+        case '{': return "\\{";
+        case '}': return "\\}";
+        case '~': return "\\textasciitilde{}";
+        case '^': return "\\textasciicircum{}";
+        case '\\': return "\\textbackslash{}";
+        default: return std::string(1, c);
+    }
+}
+
+std::string trimLeadingNewlines(const std::string& s) {
+    std::size_t i = 0;
+
+    while (i < s.size() && (s[i] == '\n' || s[i] == '\r')) {
+        ++i;
+    }
+
+    return s.substr(i);
+}
+
+std::string escapeLaTeXText(const std::string& s) {
+    std::string input = s;
+    std::string out;
+
+    for (std::size_t i = 0; i < input.size();) {
+        if (input[i] == '\n') {
+            std::size_t j = i;
+
+            while (j < input.size() && input[j] == '\n') {
+                ++j;
+            }
+
+            std::size_t newline_count = j - i;
+
+            // Keep the first newline literal
+            out += "\\newline\n";
+
+            // Convert every newline into a forced line break
+            for (std::size_t k = 1; k < newline_count - 1; ++k) {
+                out += "\\newline";
+            }
+
+            if (newline_count > 1) {
+                out += "\n\n";
+            }
+
+            i = j;
+            continue;
+        }
+
+        out += escapeLaTeXTextChar(input[i]);
+        ++i;
+    }
+
+    return out;
+}
+
 // Main function
 std::string naturalToLaTeX(const std::string& full_natural_text) {
-    std::vector<NaturalChunk> spliced_chunks = spliceNaturalText(full_natural_text);
+    std::string natural_text = trimLeadingNewlines(full_natural_text);
+
+    std::vector<NaturalChunk> spliced_chunks = spliceNaturalText(natural_text);
 
     for (auto& chunk : spliced_chunks) {
-        if (chunk.kind != NaturalChunkKind::Text) {
+        if (chunk.kind == NaturalChunkKind::Text) {
+            chunk.text = escapeLaTeXText(chunk.text);
+        } else {
             chunk.text = naturalSegmentToLaTeX(chunk.text);
         }
     }
@@ -313,12 +382,6 @@ std::string naturalSegmentToLaTeX(const std::string& natural_segment) {
     result = convertScripts(result);
     result = convertSpecialFunctions(result);
 
-    result = replaceWholeWordFromMap(result, MATHBB_LETTERS);
-    result = replaceWholeWordFromMap(result, GREEK_LETTERS);
-    result = replaceWholeWordFromMap(result, SIMPLE_OPERATORS);
-    result = replaceWholeWordFromMap(result, OPERATORS);
-    result = replaceWholeWordFromMap(result, ALIAS_COMMANDS);
-
     return result;
 }
 
@@ -380,7 +443,7 @@ std::string specialFunctionToLaTeX(const std::string& function_name, const std::
             throw std::runtime_error(function_name + " expects 1 argument");
         }
 
-        return "\\text{" + raw_args[0] + "}";
+        return "\\text{" + escapeLaTeXText(raw_args[0]) + "}";
     }
 
     else if (kind == "DISPLAY") {
@@ -558,6 +621,22 @@ std::string specialFunctionToLaTeX(const std::string& function_name, const std::
         return "\\binom{" + parseArg(raw_args[0]) + "}{" + parseArg(raw_args[1]) + "}";
     }
 
+    else if (kind == "ALTCHOOSE") {
+        if (raw_args.size() != 2) {
+            throw std::runtime_error(function_name + " expects 2 arguments");
+        }
+
+        return "{^ {" + parseArg(raw_args[0]) + "} C_{" + parseArg(raw_args[1]) + "}}";
+    }
+
+    else if (kind == "PERM") {
+        if (raw_args.size() != 2) {
+            throw std::runtime_error(function_name + " expects 2 arguments");
+        }
+
+        return "{^ {" + parseArg(raw_args[0]) + "} P_{" + parseArg(raw_args[1]) + "}}";
+    }
+
     else if (kind == "VEC") {
         if (raw_args.size() != 1) {
             throw std::runtime_error(function_name + " expects 1 argument");
@@ -704,13 +783,61 @@ std::vector<std::string> splitListItems(const std::string& body) {
     return items;
 }
 
+std::string listToLaTeX(const std::string& kind, const std::string& body);
+
+std::string listTextToLaTeX(const std::string& input) {
+    std::string out;
+
+    for (std::size_t i = 0; i < input.size();) {
+        if (std::isalpha(static_cast<unsigned char>(input[i]))) {
+            std::size_t start = i;
+
+            while (i < input.size() && isWordChar(input[i])) {
+                ++i;
+            }
+
+            std::string name = input.substr(start, i - start);
+
+            if (SPECIAL_FUNCTIONS.count(name) && i < input.size() && input[i] == '(') {
+                std::size_t close = findMatchingParen(input, i);
+
+                if (close != std::string::npos) {
+                    std::string body = input.substr(i + 1, close - i - 1);
+                    std::string kind = SPECIAL_FUNCTIONS.at(name);
+
+                    if (kind == "BULLETS" || kind == "NUMLIST" || kind == "PARTS" || kind == "ROMANLIST") {
+                        out += listToLaTeX(kind, body);
+                        i = close + 1;
+                        continue;
+                    }
+
+                    if (kind == "DISPLAY") {
+                        out += "\\[\n" + naturalSegmentToLaTeX(trim(body)) + "\n\\]";
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+
+            out += escapeLaTeXText(name);
+            continue;
+        }
+
+        std::size_t len = utf8CharLen(static_cast<unsigned char>(input[i]));
+        out += escapeLaTeXText(input.substr(i, len));
+        i += len;
+    }
+
+    return out;
+}
+
 std::string listItemToLaTeX(const std::string& item) {
     std::vector<NaturalChunk> chunks = spliceNaturalText(item);
     std::string out;
 
     for (auto& chunk : chunks) {
         if (chunk.kind == NaturalChunkKind::Text) {
-            out += naturalSegmentToLaTeX(chunk.text);
+            out += listTextToLaTeX(chunk.text);
         } else if (chunk.kind == NaturalChunkKind::InlineMath) {
             out += "$" + naturalSegmentToLaTeX(chunk.text) + "$";
         } else if (chunk.kind == NaturalChunkKind::DisplayMath) {
@@ -780,10 +907,62 @@ std::string casesToLaTeX(const std::string& body) {
     return out;
 }
 
+std::string convertMathWord(const std::string& word) {
+    auto findInMap = [&](const std::unordered_map<std::string, std::string>& mp) -> std::string {
+        auto it = mp.find(word);
+        if (it == mp.end()) {
+            return "";
+        }
+        return it->second;
+    };
+
+    std::string converted;
+
+    converted = findInMap(MATHBB_LETTERS);
+    if (!converted.empty()) {
+        return converted;
+    }
+
+    converted = findInMap(GREEK_LETTERS);
+    if (!converted.empty()) {
+        return converted;
+    }
+
+    converted = findInMap(SIMPLE_OPERATORS);
+    if (!converted.empty()) {
+        return converted;
+    }
+
+    converted = findInMap(OPERATORS);
+    if (!converted.empty()) {
+        return converted;
+    }
+
+    converted = findInMap(ALIAS_COMMANDS);
+    if (!converted.empty()) {
+        return converted;
+    }
+
+    return word;
+}
+
 std::string convertSpecialFunctions(const std::string& input) {
     std::string out;
 
     for (std::size_t i = 0; i < input.size();) {
+        // Already-generated LaTeX command, so do not parse the command name again
+        if (input[i] == '\\') {
+            out += input[i];
+            ++i;
+
+            while (i < input.size() && std::isalpha(static_cast<unsigned char>(input[i]))) {
+                out += input[i];
+                ++i;
+            }
+
+            continue;
+        }
+
         if (std::isalpha(static_cast<unsigned char>(input[i]))) {
             std::size_t start = i;
             while (i < input.size() && isWordChar(input[i])) {
@@ -814,7 +993,7 @@ std::string convertSpecialFunctions(const std::string& input) {
                 }
             }
 
-            out += name;
+            out += convertMathWord(name);
             continue;
         }
 
