@@ -25,6 +25,8 @@ std::string escapeLaTeXTextChar(char c) {
         case '~': return "\\textasciitilde{}";
         case '^': return "\\textasciicircum{}";
         case '\\': return "\\textbackslash{}";
+        case '<': return "\\textless{}";
+        case '>': return "\\textgreater{}";
         default: return std::string(1, c);
     }
 }
@@ -370,6 +372,22 @@ std::string convertScripts(const std::string& input) {
     }
 
     return out;
+}
+
+std::string matchOperatorAt(const std::string& s, std::size_t pos) {
+    // Longest first because <= / < etc-style overlaps can get cursed later
+    static const std::vector<std::string> operator_keys = { "<=>", "<->", "=>", "->", "<-", "<=", ">=", "!=" };
+
+    for (const std::string& key : operator_keys) {
+        if (startsWithAt(s, pos, key)) {
+            auto it = OPERATORS.find(key);
+            if (it != OPERATORS.end()) {
+                return key;
+            }
+        }
+    }
+
+    return "";
 }
 
 std::string convertSpecialFunctions(const std::string& input);
@@ -994,6 +1012,14 @@ std::string convertSpecialFunctions(const std::string& input) {
             }
 
             out += convertMathWord(name);
+            continue;
+        }
+
+        std::string op = matchOperatorAt(input, i);
+
+        if (!op.empty()) {
+            out += OPERATORS.at(op);
+            i += op.size();
             continue;
         }
 
