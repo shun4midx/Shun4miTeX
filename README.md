@@ -1,3 +1,4 @@
+# NOTE: ⚠️ THE OFFICIAL HOSTED SHUN4MITEX BOT WILL BE UNAVAILABLE ON JULY 18, 2026, FROM 00:00-16:00 UTC ⚠️
 # Shun4miTeX
 Shun's Discord bot for rendering LaTeX and natural math notation into formal TeX-like images. It also includes a basic scientific calculator for convenience. Like most of Shun's projects, it's written in C++.
 
