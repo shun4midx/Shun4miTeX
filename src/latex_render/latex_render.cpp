@@ -130,6 +130,15 @@ void writeTexFile(const fs::path& tex_path, const std::string& latex) {
 \DeclareRobustCommand{\hl}[1]{\colorbox{yellow}{#1}}
 \DeclareRobustCommand{\ghl}[1]{\colorbox{green}{#1}}
 
+\newcommand{\shunvspace}[1]{%
+  \par
+  \begingroup
+  \parskip=0pt
+  \nointerlineskip
+  \vbox to #1{\vfil}%
+  \endgroup
+}
+
 \begin{document}
 \pagecolor{black}
 \begin{preview}

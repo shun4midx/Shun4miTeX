@@ -7,6 +7,8 @@
 
 #include "natural_math.h"
 #include <stdexcept>
+#include <sstream>
+#include <iomanip>
 
 // ======== FUNCTIONS ======== //
 namespace Shun4miTeX::Natural {
@@ -78,15 +80,125 @@ std::string escapeLaTeXText(const std::string& s) {
     return out;
 }
 
+std::size_t countLeadingNewlines(const std::string& s) {
+    std::size_t i = 0;
+    std::size_t count = 0;
+
+    while (i < s.size()) {
+        if (s[i] == '\r' && i + 1 < s.size() && s[i + 1] == '\n') {
+            i += 2;
+            ++count;
+        } else if (s[i] == '\n' || s[i] == '\r') {
+            ++i;
+            ++count;
+        } else {
+            break;
+        }
+    }
+
+    return count;
+}
+
+std::size_t countTrailingNewlines(const std::string& s) {
+    std::size_t i = s.size();
+    std::size_t count = 0;
+
+    while (i > 0) {
+        if (i >= 2 && s[i - 2] == '\r' && s[i - 1] == '\n') {
+            i -= 2;
+            ++count;
+        } else if (s[i - 1] == '\n' || s[i - 1] == '\r') {
+            --i;
+            ++count;
+        } else {
+            break;
+        }
+    }
+
+    return count;
+}
+
+std::string stripLeadingNewlines(const std::string& s) {
+    std::size_t i = 0;
+
+    while (i < s.size()) {
+        if (s[i] == '\r' && i + 1 < s.size() && s[i + 1] == '\n') {
+            i += 2;
+        } else if (s[i] == '\n' || s[i] == '\r') {
+            ++i;
+        } else {
+            break;
+        }
+    }
+
+    return s.substr(i);
+}
+
+std::string stripTrailingNewlines(const std::string& s) {
+    std::size_t i = s.size();
+
+    while (i > 0) {
+        if (i >= 2 && s[i - 2] == '\r' && s[i - 1] == '\n') {
+            i -= 2;
+        } else if (s[i - 1] == '\n' || s[i - 1] == '\r') {
+            --i;
+        } else {
+            break;
+        }
+    }
+
+    return s.substr(0, i);
+}
+
+std::string displayBoundarySpacing(std::size_t newline_count, bool after_display = false) {
+    if (newline_count <= 1) {
+        return "";
+    }
+
+    newline_count -= after_display;
+
+    double em = 0.5 * static_cast<double>(newline_count);
+
+    std::ostringstream oss;
+    oss << "\n\\shunvspace{" << std::fixed << std::setprecision(2) << em << "em}\n";
+
+    if (after_display) {
+        oss << "\\noindent{}";
+    }
+
+    return oss.str();
+}
+
 // Main function
 std::string naturalToLaTeX(const std::string& full_natural_text) {
     std::string natural_text = trimLeadingNewlines(full_natural_text);
 
     std::vector<NaturalChunk> spliced_chunks = spliceNaturalText(natural_text);
 
-    for (auto& chunk : spliced_chunks) {
+    for (std::size_t idx = 0; idx < spliced_chunks.size(); ++idx) {
+        auto& chunk = spliced_chunks[idx];
+
         if (chunk.kind == NaturalChunkKind::Text) {
-            chunk.text = escapeLaTeXText(chunk.text);
+            bool after_display = idx > 0 && spliced_chunks[idx - 1].kind == NaturalChunkKind::DisplayMath;
+            bool before_display = idx + 1 < spliced_chunks.size() && spliced_chunks[idx + 1].kind == NaturalChunkKind::DisplayMath;
+
+            std::string text = chunk.text;
+            std::string prefix;
+            std::string suffix;
+
+            if (after_display) {
+                std::size_t n = countLeadingNewlines(text);
+                prefix = displayBoundarySpacing(n, true);
+                text = stripLeadingNewlines(text);
+            }
+
+            if (before_display) {
+                std::size_t n = countTrailingNewlines(text);
+                suffix = displayBoundarySpacing(n, false);
+                text = stripTrailingNewlines(text);
+            }
+
+            chunk.text = prefix + escapeLaTeXText(text) + suffix;
         } else {
             chunk.text = naturalSegmentToLaTeX(chunk.text);
         }
@@ -824,7 +936,15 @@ std::string listTextToLaTeX(const std::string& input) {
                     std::string kind = SPECIAL_FUNCTIONS.at(name);
 
                     if (kind == "BULLETS" || kind == "NUMLIST" || kind == "PARTS" || kind == "ROMANLIST") {
+                        if (!out.empty() && out.back() != '\n') {
+                            out += "\n";
+                        }
+                    
                         out += listToLaTeX(kind, body);
+                    
+                        if (!out.empty() && out.back() != '\n') {
+                            out += "\n";
+                        }
                         i = close + 1;
                         continue;
                     }
@@ -888,7 +1008,7 @@ std::string listToLaTeX(const std::string& kind, const std::string& body) {
         throw std::runtime_error("Unknown list type");
     }
 
-    std::string out = begin + "\n";
+    std::string out = "\n" + begin + "\n";
 
     for (const std::string& line : lines) {
         out += "\\item " + listItemToLaTeX(line) + "\n";
