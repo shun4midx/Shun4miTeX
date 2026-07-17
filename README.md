@@ -85,7 +85,7 @@ cmake --build . --target shun4mitex -j
 ./shun4mitex
 ```
 
-And your bot should run properly, if given the correct perms!
+And your bot should run properly, if given the correct permissions!
 
 # CLI Test Usage
 ## Build CLI Test
