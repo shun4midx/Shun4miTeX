@@ -169,6 +169,13 @@ std::string displayBoundarySpacing(std::size_t newline_count, bool after_display
     return oss.str();
 }
 
+bool startsWithAt(const std::string& s, std::size_t pos, const std::string& token);
+std::size_t utf8CharLen(unsigned char c);
+std::string naturalSegmentToLaTeX(const std::string& natural_segment);
+std::vector<NaturalChunk> spliceNaturalText(const std::string& full_natural_text);
+std::size_t findMatchingBrace(const std::string& s, std::size_t open_pos);
+std::string fuseTeXBody(const std::string& body);
+
 // Main function
 std::string naturalToLaTeX(const std::string& full_natural_text) {
     std::string natural_text = trimLeadingNewlines(full_natural_text);
@@ -199,6 +206,10 @@ std::string naturalToLaTeX(const std::string& full_natural_text) {
             }
 
             chunk.text = prefix + escapeLaTeXText(text) + suffix;
+        } else if (chunk.kind == NaturalChunkKind::TeX) {
+            chunk.text = fuseTeXBody(chunk.text);
+        } else if (chunk.kind == NaturalChunkKind::RawTeX) {
+            // Leave completely untouched.
         } else {
             chunk.text = naturalSegmentToLaTeX(chunk.text);
         }
@@ -221,6 +232,44 @@ std::vector<NaturalChunk> spliceNaturalText(const std::string& full_natural_text
     };
 
     while (i < full_natural_text.size()) {
+        // Detect tex/rawtex/raw BEFORE @@ math delimiters, otherwise @@ inside tex{...} splits the TeX block apart.
+        if (startsWithAt(full_natural_text, i, "rawtex{") ||
+        startsWithAt(full_natural_text, i, "raw{") ||
+        startsWithAt(full_natural_text, i, "tex{")) {
+
+        bool is_raw = false;
+        std::size_t name_len = 0;
+
+        if (startsWithAt(full_natural_text, i, "rawtex{")) {
+            is_raw = true;
+            name_len = std::string("rawtex").size();
+        } else if (startsWithAt(full_natural_text, i, "raw{")) {
+            is_raw = true;
+            name_len = std::string("raw").size();
+        } else {
+            is_raw = false;
+            name_len = std::string("tex").size();
+        }
+
+        std::size_t open_pos = i + name_len;
+        std::size_t close_pos = findMatchingBrace(full_natural_text, open_pos);
+
+        if (close_pos != std::string::npos) {
+            pushText(i);
+
+            chunks.push_back({
+                full_natural_text.substr(open_pos + 1, close_pos - open_pos - 1),
+                is_raw ? NaturalChunkKind::RawTeX : NaturalChunkKind::TeX
+            });
+
+            i = close_pos + 1;
+            text_start = i;
+            continue;
+        }
+
+        // If unmatched, fall through and treat as normal text.
+    }
+
         std::string delimiter;
         NaturalChunkKind math_kind;
 
@@ -273,10 +322,44 @@ std::string fuseSplicedText(const std::vector<NaturalChunk>& spliced_text) {
             } else {
                 result += "\\[" + chunk.text + "\\]";
             }
+        }  else if (chunk.kind == NaturalChunkKind::TeX || chunk.kind == NaturalChunkKind::RawTeX) {
+            result += chunk.text;
         }
     }
 
     return result;
+}
+
+bool isDisplayListBlock(const std::string& s) {
+    return s.find("\\begin{itemize}") != std::string::npos || s.find("\\begin{enumerate}") != std::string::npos;
+}
+
+std::string fuseTeXBody(const std::string& body) {
+    std::vector<NaturalChunk> chunks = spliceNaturalText(body);
+    std::string out;
+
+    for (const auto& chunk : chunks) {
+        if (chunk.kind == NaturalChunkKind::Text) {
+            // Inside tex{...}, normal text is raw TeX.
+            out += chunk.text;
+        } else if (chunk.kind == NaturalChunkKind::InlineMath) {
+            out += "$" + naturalSegmentToLaTeX(chunk.text) + "$";
+        } else if (chunk.kind == NaturalChunkKind::DisplayMath) {
+            std::string parsed = naturalSegmentToLaTeX(chunk.text);
+
+            if (isDisplayListBlock(parsed)) {
+                out += parsed;
+            } else {
+                out += "\\[" + parsed + "\\]";
+            }
+        } else if (chunk.kind == NaturalChunkKind::TeX) {
+            out += fuseTeXBody(chunk.text);
+        } else if (chunk.kind == NaturalChunkKind::RawTeX) {
+            out += chunk.text;
+        }
+    }
+
+    return out;
 }
 
 std::string joinVector(const std::vector<std::string>& str_vec, const std::string& sep) {
@@ -421,6 +504,34 @@ std::size_t findMatchingParen(const std::string& s, std::size_t open_pos) {
             ++depth;
         } else if (s[i] == ')') {
             --depth;
+            if (depth == 0) {
+                return i;
+            }
+        }
+    }
+
+    return std::string::npos;
+}
+
+std::size_t findMatchingBrace(const std::string& s, std::size_t open_pos) {
+    if (open_pos >= s.size() || s[open_pos] != '{') {
+        return std::string::npos;
+    }
+
+    int depth = 0;
+
+    for (std::size_t i = open_pos; i < s.size(); ++i) {
+        // Skip escaped chars like \{, \}, \%
+        if (s[i] == '\\' && i + 1 < s.size()) {
+            ++i;
+            continue;
+        }
+
+        if (s[i] == '{') {
+            ++depth;
+        } else if (s[i] == '}') {
+            --depth;
+
             if (depth == 0) {
                 return i;
             }
@@ -986,6 +1097,10 @@ std::string listItemToLaTeX(const std::string& item) {
             } else {
                 out += "\\[" + parsed + "\\]";
             }
+        } else if (chunk.kind == NaturalChunkKind::TeX) {
+            out += fuseTeXBody(chunk.text);
+        } else if (chunk.kind == NaturalChunkKind::RawTeX) {
+            out += chunk.text;
         }
     }
 

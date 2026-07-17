@@ -272,7 +272,9 @@ namespace Shun4miTeX::Natural {
 enum class NaturalChunkKind {
     Text,
     InlineMath,
-    DisplayMath
+    DisplayMath,
+    TeX,
+    RawTeX
 };
 
 struct NaturalChunk {
