@@ -171,10 +171,17 @@ std::string displayBoundarySpacing(std::size_t newline_count, bool after_display
 
 bool startsWithAt(const std::string& s, std::size_t pos, const std::string& token);
 std::size_t utf8CharLen(unsigned char c);
-std::string naturalSegmentToLaTeX(const std::string& natural_segment);
 std::vector<NaturalChunk> spliceNaturalText(const std::string& full_natural_text);
 std::size_t findMatchingBrace(const std::string& s, std::size_t open_pos);
 std::string fuseTeXBody(const std::string& body);
+
+std::string convertSpecialFunctions(const std::string& input);
+std::string trim(const std::string& s);
+std::size_t findMatchingParen(const std::string& s, std::size_t open_pos);
+std::string naturalMathFragmentToLaTeX(const std::string& input);
+std::string listToLaTeX(const std::string& kind, const std::string& body);
+std::string naturalDisplaySegmentToLaTeX(const std::string& input);
+std::string naturalSegmentToLaTeX(const std::string& natural_segment);
 
 // Main function
 std::string naturalToLaTeX(const std::string& full_natural_text) {
@@ -210,6 +217,8 @@ std::string naturalToLaTeX(const std::string& full_natural_text) {
             chunk.text = fuseTeXBody(chunk.text);
         } else if (chunk.kind == NaturalChunkKind::RawTeX) {
             // Leave completely untouched.
+        } else if (chunk.kind == NaturalChunkKind::DisplayMath) {
+            chunk.text = naturalDisplaySegmentToLaTeX(chunk.text);
         } else {
             chunk.text = naturalSegmentToLaTeX(chunk.text);
         }
@@ -322,7 +331,9 @@ std::string fuseSplicedText(const std::vector<NaturalChunk>& spliced_text) {
             } else {
                 result += "\\[" + chunk.text + "\\]";
             }
-        }  else if (chunk.kind == NaturalChunkKind::TeX || chunk.kind == NaturalChunkKind::RawTeX) {
+        } else if (chunk.kind == NaturalChunkKind::TeX || chunk.kind == NaturalChunkKind::RawTeX) {
+            result += chunk.text;
+        } else if (chunk.kind == NaturalChunkKind::DisplayMath) {
             result += chunk.text;
         }
     }
@@ -613,10 +624,8 @@ std::string matchOperatorAt(const std::string& s, std::size_t pos) {
     return "";
 }
 
-std::string convertSpecialFunctions(const std::string& input);
-
-std::string naturalSegmentToLaTeX(const std::string& natural_segment) {
-    std::string result = natural_segment;
+std::string naturalMathFragmentToLaTeX(const std::string& input) {
+    std::string result = input;
 
     result = replaceAllFromMap(result, UNICODE_SYMBOLS);
     result = convertSuperSubDigits(result);
@@ -624,6 +633,115 @@ std::string naturalSegmentToLaTeX(const std::string& natural_segment) {
     result = convertSpecialFunctions(result);
 
     return result;
+}
+
+std::string naturalDisplaySegmentToLaTeX(const std::string& input) {
+    std::string out;
+    std::size_t fragment_start = 0;
+    std::size_t i = 0;
+
+    auto appendMathFragment = [&](const std::string& fragment) {
+        std::string trimmed = trim(fragment);
+
+        if (!trimmed.empty()) {
+            out += "\\[\n";
+            out += naturalMathFragmentToLaTeX(trimmed);
+            out += "\n\\]\n";
+        }
+    };
+
+    while (i < input.size()) {
+        if (!std::isalpha(static_cast<unsigned char>(input[i]))) {
+            ++i;
+            continue;
+        }
+
+        std::size_t name_start = i;
+
+        while (i < input.size() && isWordChar(input[i])) {
+            ++i;
+        }
+
+        std::string name = input.substr(name_start, i - name_start);
+        auto it = SPECIAL_FUNCTIONS.find(name);
+        if (it == SPECIAL_FUNCTIONS.end() || i >= input.size() || input[i] != '(') {
+            continue;
+        }
+
+        const std::string& kind = it->second;
+        if (!(kind == "BULLETS" || kind == "NUMLIST" || kind == "PARTS" || kind == "ROMANLIST")) {
+            continue;
+        }
+
+        std::size_t close = findMatchingParen(input, i);
+        if (close == std::string::npos) {
+            continue;
+        }
+
+        appendMathFragment(input.substr(fragment_start, name_start - fragment_start));
+
+        std::string body = input.substr(i + 1, close - i - 1);
+
+        out += listToLaTeX(kind, body);
+        out += "\n";
+
+        i = close + 1;
+        fragment_start = i;
+    }
+
+    appendMathFragment(input.substr(fragment_start));
+
+    return out;
+}
+
+std::string naturalSegmentToLaTeX(const std::string& natural_segment) {
+    std::string out;
+    std::size_t fragment_start = 0;
+    std::size_t i = 0;
+
+    while (i < natural_segment.size()) {
+        if (!std::isalpha(static_cast<unsigned char>(natural_segment[i]))) {
+            ++i;
+            continue;
+        }
+
+        std::size_t name_start = i;
+        while (i < natural_segment.size() && isWordChar(natural_segment[i])) {
+            ++i;
+        }
+
+        std::string name = natural_segment.substr(name_start, i - name_start);
+
+        auto it = SPECIAL_FUNCTIONS.find(name);
+        if (it == SPECIAL_FUNCTIONS.end() || i >= natural_segment.size() || natural_segment[i] != '(') {
+            continue;
+        }
+
+        const std::string& kind = it->second;
+        if (!(kind == "BULLETS" || kind == "NUMLIST" || kind == "PARTS" || kind == "ROMANLIST")) {
+            continue;
+        }
+
+        std::size_t close = findMatchingParen(natural_segment, i);
+        if (close == std::string::npos) {
+            continue;
+        }
+
+        // Convert everything before the list as ordinary math
+        out += naturalMathFragmentToLaTeX(natural_segment.substr(fragment_start, name_start - fragment_start));
+
+        // Give the original, unconverted body to the list parser
+        std::string body = natural_segment.substr(i + 1, close - i - 1);
+        out += listToLaTeX(kind, body);
+
+        i = close + 1;
+        fragment_start = i;
+    }
+
+    // Convert whatever follows the final list.
+    out += naturalMathFragmentToLaTeX(natural_segment.substr(fragment_start));
+
+    return out;
 }
 
 // Parsing through individual special functions
