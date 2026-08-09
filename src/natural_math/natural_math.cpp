@@ -326,11 +326,7 @@ std::string fuseSplicedText(const std::vector<NaturalChunk>& spliced_text) {
         } else if (chunk.kind == NaturalChunkKind::InlineMath) {
             result += ("$" + chunk.text + "$");
         } else if (chunk.kind == NaturalChunkKind::DisplayMath) {
-            if (chunk.text.find("\\begin{itemize}") != std::string::npos || chunk.text.find("\\begin{enumerate}") != std::string::npos) {
-                result += chunk.text;
-            } else {
-                result += "\\[" + chunk.text + "\\]";
-            }
+            result += chunk.text;
         } else if (chunk.kind == NaturalChunkKind::TeX || chunk.kind == NaturalChunkKind::RawTeX) {
             result += chunk.text;
         } else if (chunk.kind == NaturalChunkKind::DisplayMath) {
