@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(shun4mitex VERSION 1.0 DESCRIPTION "A Discord bot Shun4miTeX")
 
+add_subdirectory(DPP)
+
 add_executable(${PROJECT_NAME}
     bot/bot.cpp
     bot/env_parser/env_parser.cpp
@@ -9,13 +11,7 @@ add_executable(${PROJECT_NAME}
     src/calculator/calculator.cpp
 )
 
-find_package(PkgConfig REQUIRED)
-
-list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
-
-find_package(DPP REQUIRED)
-target_link_libraries(shun4mitex PRIVATE ${DPP_LIBRARIES})
-target_include_directories(shun4mitex PRIVATE ${DPP_INCLUDE_DIR})
+target_link_libraries(${PROJECT_NAME} PRIVATE dpp)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
     CXX_STANDARD 20

@@ -81,7 +81,7 @@ CONFLICTING_BOTS="<Any conflicting bot usernames including the discriminator>","
 ```cmd
 mkdir build && cd build
 cmake ..
-cmake --build . --target shun4mitex -j
+cmake --build . --target shun4mitex -j10
 ./shun4mitex
 ```
 
