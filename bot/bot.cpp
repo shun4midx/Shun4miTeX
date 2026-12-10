@@ -36,8 +36,6 @@ int main() {
     static std::string BOT_USERNAME = env["BOT_USERNAME"][0];
     static std::vector<std::string> CONFLICTING_BOTS = env["CONFLICTING_BOTS"];
 
-    static bool correct_messages = true;
-
     dpp::cluster bot(BOT_TOKEN, dpp::i_default_intents | dpp::i_message_content);
 
     // Main Program
